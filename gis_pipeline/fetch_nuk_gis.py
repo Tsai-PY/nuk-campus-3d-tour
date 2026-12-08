@@ -24,15 +24,18 @@ from pathlib import Path
 import numpy as np
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-BGIS_DIR = Path(r"C:\download\nkust-first-campus-3d-tour\gis_pipeline\BlenderGIS-master")
 DATA_DIR = BASE_DIR / "data"
 MAPS_DIR = BASE_DIR / "assets" / "maps"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 MAPS_DIR.mkdir(parents=True, exist_ok=True)
 
-sys.path.insert(0, str(BGIS_DIR))
-from core.basemaps.servicesDefs import SOURCES
-from core.lib import imageio
+try:
+    import imageio.v2 as imageio
+except ImportError:
+    import imageio
+
+GOOGLE_SAT_URL = "https://mt1.google.com/vt/lyrs=s&x={X}&y={Y}&z={Z}"
+ESRI_SAT_URL = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{Z}/{Y}/{X}"
 
 # National University of Kaohsiung (國立高雄大學) center
 ORIGIN_LAT = 22.7334
@@ -127,11 +130,10 @@ def fetch_dem(bbox: dict, cols: int = 24, rows: int = 16):
 
 def fetch_tile(args):
     tx, ty, z = args
-    google_tpl = SOURCES["GOOGLE"]["urlTemplate"].replace("http://", "https://")
-    url = google_tpl.format(LAY="s", X=tx, Y=ty, Z=z)
+    url = GOOGLE_SAT_URL.format(X=tx, Y=ty, Z=z)
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-        "Referer": SOURCES["GOOGLE"]["referer"],
+        "Referer": "https://www.google.com/maps",
     }
     try:
         req = urllib.request.Request(url, headers=headers)
@@ -139,8 +141,7 @@ def fetch_tile(args):
             raw = resp.read()
         return tx, ty, imageio.imread(io.BytesIO(raw))[:, :, :3]
     except Exception:
-        esri_tpl = SOURCES["ESRI"]["urlTemplate"]
-        url2 = esri_tpl.format(LAY="World_Imagery", X=tx, Y=ty, Z=z)
+        url2 = ESRI_SAT_URL.format(X=tx, Y=ty, Z=z)
         req2 = urllib.request.Request(url2, headers={"User-Agent": headers["User-Agent"]})
         with urllib.request.urlopen(req2, timeout=20) as resp:
             raw = resp.read()
