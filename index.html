@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>國立高雄大學（NUK）三維校園導覽系統</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div id="loading-screen">
+    <div class="spinner"></div>
+    <h2 style="font-size:18px;font-weight:700;">正在載入國立高雄大學 3D GIS 校園場景…</h2>
+    <p style="font-size:12.5px;color:#94a3b8;">Google 衛星正射影像・OpenStreetMap 實測建築・Copernicus/SRTM DEM 地形</p>
+  </div>
+
+  <div id="canvas-container"></div>
+
+  <header class="hud-header">
+    <div class="brand-card">
+      <div class="brand-logo" style="background:linear-gradient(135deg,#0ea5e9,#10b981);">高大</div>
+      <div class="brand-title">
+        <h1>國立高雄大學・三維校園導覽系統</h1>
+        <p>National University of Kaohsiung (NUK) — 高雄市楠梓區高雄大學路 700 號</p>
+      </div>
+      <div class="gis-badges">
+        <span class="badge">Google Satellite</span>
+        <span class="badge teal">OSM 實測建物</span>
+        <span class="badge amber">DEM 0–21m</span>
+      </div>
+    </div>
+
+    <div class="hud-top-right">
+      <div class="telemetry-pill" title="即時地理座標與海拔高程">
+        <span>座標 <strong id="tel-coord">22.7334°N, 120.2846°E</strong></span>
+        <span>高程 <strong id="tel-elev">8.0 m</strong></span>
+      </div>
+      <button class="icon-btn" id="btn-toggle-sidebar">☰ 導覽面板</button>
+      <button class="icon-btn" id="btn-open-map">🗺️ 官方平面圖</button>
+    </div>
+  </header>
+
+  <aside class="sidebar" id="sidebar">
+    <nav class="sidebar-tabs" aria-label="導覽功能分頁">
+      <button class="tab-btn active" data-tab="buildings">🏛️ 館舍</button>
+      <button class="tab-btn" data-tab="landmarks">🌿 景點</button>
+      <button class="tab-btn" data-tab="routing">🧭 導航</button>
+      <button class="tab-btn" data-tab="gis">🗺️ GIS圖層</button>
+    </nav>
+
+    <div class="sidebar-body">
+      <section class="tab-panel active" id="tab-buildings">
+        <input type="search" class="search-box" id="building-search" placeholder="搜尋行政、圖資、理學院、法學院、管院、工學院、宿舍…" />
+        <div id="building-list"></div>
+      </section>
+
+      <section class="tab-panel" id="tab-landmarks">
+        <div style="padding:8px 10px;border-radius:10px;background:rgba(16,185,129,0.14);border:1px solid rgba(52,211,153,0.35);font-size:12px;line-height:1.55;margin-bottom:10px;color:#d1fae5;">
+          收錄高雄大學<strong>歐式廣場、東湖、景觀湖、濕地生態湖、田徑場、足球場</strong>與多處公共藝術地標。
+        </div>
+        <button class="primary-btn" id="btn-start-tour" style="width:100%;margin-bottom:10px;">🐾 啟動校園精華自動導覽</button>
+        <div id="landmark-list"></div>
+      </section>
+
+      <section class="tab-panel" id="tab-routing">
+        <div class="route-form">
+          <label for="route-from">起點 (Start)</label>
+          <select class="route-select" id="route-from"></select>
+          <label for="route-to">終點 (Destination)</label>
+          <select class="route-select" id="route-to"></select>
+          <div style="display:grid;grid-template-columns:1fr auto;gap:6px;margin-top:4px;">
+            <button class="primary-btn" id="btn-calc-route">🧭 規劃 3D 步行／單車路線</button>
+            <button class="secondary-btn" id="btn-clear-route">清除</button>
+          </div>
+        </div>
+        <div class="route-summary" id="route-summary" style="display:none;"></div>
+        <div class="zone-heading" style="margin-top:14px;">⭐ 熱門校園動線</div>
+        <div class="preset-grid" id="route-presets"></div>
+      </section>
+
+      <section class="tab-panel" id="tab-gis">
+        <div class="zone-heading">☀️ 天候與日照模式</div>
+        <div class="lighting-btns">
+          <button class="secondary-btn lighting-btn active" data-light="day">☀️ 日間</button>
+          <button class="secondary-btn lighting-btn" data-light="sunset">🌇 夕陽</button>
+          <button class="secondary-btn lighting-btn" data-light="night">🌙 夜間</button>
+        </div>
+
+        <div class="zone-heading">⛰️ DEM 地形高程</div>
+        <div class="slider-group">
+          <label><span>地形垂直誇張倍數</span><strong id="dem-scale-val">1.0x</strong></label>
+          <input type="range" id="dem-scale-slider" min="0" max="3" step="0.2" value="1" />
+        </div>
+
+        <div class="zone-heading">🗂️ GIS 圖層切換</div>
+        <label class="layer-row"><span>🛰️ Google 衛星正射影像底圖</span><input type="checkbox" id="lyr-satellite" checked /></label>
+        <label class="layer-row"><span>🏗️ 3D 建築貼合衛星影像（屋頂＋立面）</span><input type="checkbox" id="lyr-bld-sat" checked /></label>
+        <label class="layer-row"><span>🏢 校內建築 (OSM 實測輪廓)</span><input type="checkbox" id="lyr-campus" checked /></label>
+        <label class="layer-row"><span>🏙️ 周邊社區建物 (OSM Context)</span><input type="checkbox" id="lyr-context" checked /></label>
+        <label class="layer-row"><span>🏷️ 3D 建築與景點標籤</span><input type="checkbox" id="lyr-labels" checked /></label>
+        <label class="layer-row"><span>🎨 校園景點與公共藝術</span><input type="checkbox" id="lyr-art" checked /></label>
+        <label class="layer-row"><span>❤️ AED 急救站設置點 (10 處)</span><input type="checkbox" id="lyr-aed" checked /></label>
+        <label class="layer-row"><span>🅿️ 停車場與公車站點</span><input type="checkbox" id="lyr-poi" checked /></label>
+      </section>
+    </div>
+  </aside>
+
+  <section class="info-card" id="info-card" aria-live="polite">
+    <div class="info-header">
+      <div>
+        <div class="info-title" id="info-title">建築名稱</div>
+        <div class="info-subtitle" id="info-subtitle">English Name</div>
+      </div>
+      <button class="close-btn" id="btn-close-info" aria-label="關閉">×</button>
+    </div>
+    <p class="info-desc" id="info-desc"></p>
+    <div class="info-specs" id="info-specs"></div>
+    <div class="info-actions">
+      <button class="primary-btn" id="btn-info-fly">📍 拉近檢視</button>
+      <button class="secondary-btn" id="btn-info-route">🧭 導航至此</button>
+    </div>
+  </section>
+
+  <div class="dpad-overlay" id="dpad-overlay">
+    <div class="dpad-row"><button class="dpad-btn" data-dir="forward">▲</button></div>
+    <div class="dpad-row">
+      <button class="dpad-btn" data-dir="left">◀</button>
+      <button class="dpad-btn" data-dir="backward">▼</button>
+      <button class="dpad-btn" data-dir="right">▶</button>
+    </div>
+    <div class="dpad-hint" id="dpad-hint">WASD / 方向鍵移動・拖曳環視</div>
+  </div>
+
+  <div class="minimap-box">
+    <div class="minimap-header">
+      <span>🧭 校園衛星迷你圖（點擊傳送）</span>
+      <span style="color:#38bdf8;">N ↑</span>
+    </div>
+    <canvas id="minimap-canvas" width="220" height="140"></canvas>
+  </div>
+
+  <div class="bottom-bar" role="toolbar" aria-label="視角與移動模式">
+    <button class="mode-btn active" data-mode="orbit">🦅 空拍鳥瞰</button>
+    <button class="mode-btn" data-mode="walk">🚶 第一人稱漫步</button>
+    <button class="mode-btn" data-mode="bike">🚲 校園單車</button>
+    <button class="mode-btn" id="btn-auto-tour">🐾 自動導覽</button>
+    <div class="bar-divider"></div>
+    <button class="mode-btn" data-view="overview">🗺️ 全校總覽</button>
+    <button class="mode-btn" data-view="central">🏛️ 行政與圖資</button>
+    <button class="mode-btn" data-view="east">🌊 東湖與歐式廣場</button>
+    <button class="mode-btn" data-view="west">🏃 宿舍與田徑場</button>
+    <button class="mode-btn" data-view="eng">⚙️ 工學院與綜一</button>
+  </div>
+
+  <!-- Dual Official NUK Reference Map Dialog -->
+  <dialog class="map-dialog" id="map-dialog">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+      <h3 style="font-size:16px;">🗺️ 國立高雄大學官方校園平面圖（對照檢視）</h3>
+      <div style="display:flex;gap:6px;align-items:center;">
+        <button class="secondary-btn" id="btn-map-tour">校園導覽圖（地理資訊篇）</button>
+        <button class="secondary-btn" id="btn-map-road">校園地圖（道路動線）</button>
+        <button class="close-btn" id="btn-close-map-dialog" aria-label="關閉">×</button>
+      </div>
+    </div>
+    <img id="ref-map-img" src="assets/maps/nuk_tour_map.jpg" alt="國立高雄大學校園導覽圖" />
+  </dialog>
+
+  <script src="libs/three.min.js"></script>
+  <script src="libs/OrbitControls.js"></script>
+  <script src="libs/tween.umd.js"></script>
+  <script src="data/nuk_campus_bundle.js"></script>
+  <script src="js/scene_builder.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

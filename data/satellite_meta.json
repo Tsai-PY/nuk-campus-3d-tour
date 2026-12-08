@@ -1,0 +1,18 @@
+{
+  "source": "Google Satellite (BlenderGIS TMS)",
+  "zoom": 17,
+  "width_px": 1634,
+  "height_px": 1186,
+  "terrain_bounds_m": {
+    "min_x": -900.0,
+    "max_x": 900.0,
+    "min_z": -650.0,
+    "max_z": 650.0
+  },
+  "wgs84_bounds": {
+    "north": 22.739269,
+    "south": 22.727531,
+    "west": 120.275834,
+    "east": 120.293366
+  }
+}
