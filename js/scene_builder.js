@@ -5,6 +5,7 @@
   "use strict";
 
   const DATA = window.NUK_CAMPUS_DATA;
+  const DXF = window.NUK_DXF_DATA || null;
   const TERRAIN_W = 1800;
   const TERRAIN_D = 1300;
   const MIN_X = -TERRAIN_W / 2;
@@ -27,21 +28,37 @@
         poi: new THREE.Group(),
         labels: new THREE.Group(),
         route: new THREE.Group(),
+        dxfBuildings: new THREE.Group(),
+        dxfTrees: new THREE.Group(),
+        dxfRoads: new THREE.Group(),
+        dxfGreens: new THREE.Group(),
+        dxfWaters: new THREE.Group(),
+        dxfContours: new THREE.Group(),
       };
       Object.values(this.groups).forEach((g) => this.scene.add(g));
 
       this.clickableMeshes = [];
       this.windowMaterials = [];
       this.buildingMeshEntries = [];
+      this.dxfBuildingEntries = [];
+      this.replacedOsmMeshes = [];
+      this.dxfTreeInstances = null;
+      this.dxfDrapedMeshes = [];
+      this.dxfContourLines = [];
       this.demAnchoredObjects = [];
       this.aedMarkers = [];
       this.terrainMesh = null;
       this.terrainMatSat = null;
       this.terrainMatGreen = null;
+      this.terrainMatCad = null;
       this.satTexture = null;
       this.satRoofMat = null;
+      this.cadWallMat = null;
+      this.cadRoofMat = null;
       this.satelliteEnabled = true;
       this.buildingSatEnabled = true;
+      this.dxfBuildingsEnabled = true;
+      this.cadVectorMode = false;
       this.isNightMode = false;
     }
 
@@ -77,6 +94,7 @@
     buildAll() {
       this.buildTerrain();
       this.buildBuildings();
+      this.buildDxfLayers();
       this.buildLandmarksAndArt();
       this.buildAedStations();
       this.buildPoisAndGate();
@@ -133,6 +151,23 @@
         metalness: 0.02,
       });
 
+      this.terrainMatCad = new THREE.MeshStandardMaterial({
+        color: 0xe2e8f0,
+        roughness: 0.95,
+        metalness: 0.0,
+      });
+
+      this.cadWallMat = new THREE.MeshStandardMaterial({
+        color: 0xf8fafc,
+        roughness: 0.72,
+        metalness: 0.04,
+      });
+      this.cadRoofMat = new THREE.MeshStandardMaterial({
+        color: 0xcbd5e1,
+        roughness: 0.65,
+        metalness: 0.05,
+      });
+
       this.terrainMesh = new THREE.Mesh(geo, this.terrainMatSat);
       this.terrainMesh.receiveShadow = true;
       this.groups.terrain.add(this.terrainMesh);
@@ -151,11 +186,12 @@
       this.demAnchoredObjects.forEach((it) => {
         it.obj.position.y = this.getTerrainY(it.x, it.z) + it.yOffset;
       });
+      this.updateDxfDemClamping();
     }
 
     setSatelliteOverlay(enabled) {
       this.satelliteEnabled = enabled;
-      if (this.terrainMesh) {
+      if (this.terrainMesh && !this.cadVectorMode) {
         this.terrainMesh.material = enabled ? this.terrainMatSat : this.terrainMatGreen;
         this.terrainMesh.material.needsUpdate = true;
       }
@@ -206,6 +242,7 @@
 
     setBuildingSatelliteTexture(enabled) {
       this.buildingSatEnabled = enabled;
+      if (this.cadVectorMode) return;
       this.buildingMeshEntries.forEach((entry) => {
         entry.mesh.material = [enabled ? this.satRoofMat : entry.colorRoofMat, entry.wallMat];
         const dayT = enabled && entry.satWallTexDay ? entry.satWallTexDay : entry.colorWallTexDay;
@@ -214,6 +251,12 @@
         entry.wallMat.userData.nightTex = nightT;
         entry.wallMat.map = this.isNightMode ? nightT : dayT;
         entry.wallMat.needsUpdate = true;
+      });
+      this.dxfBuildingEntries.forEach((entry) => {
+        if (entry.roofMesh) {
+          entry.roofMesh.material = enabled ? this.satRoofMat : entry.colorRoofMat;
+        }
+        entry.wallMesh.material = entry.wallMat;
       });
     }
 
@@ -342,6 +385,10 @@
         const grp = b.is_campus ? this.groups.campus : this.groups.context;
         grp.add(mesh);
         this.clickableMeshes.push(mesh);
+        if (DXF && DXF.replaced_nuk_osm_ids && DXF.replaced_nuk_osm_ids.includes(b.osm_id)) {
+          mesh.visible = !this.dxfBuildingsEnabled;
+          this.replacedOsmMeshes.push(mesh);
+        }
         this.demAnchoredObjects.push({ obj: mesh, x: cx, z: cz, yOffset: -0.6 });
         this.buildingMeshEntries.push({
           mesh,
@@ -363,6 +410,309 @@
           this.demAnchoredObjects.push({ obj: sp, x: cx, z: cz, yOffset: height + 9.4 });
         }
       });
+    }
+
+    buildDxfLayers() {
+      if (!DXF) return;
+
+      // 1. 36 High-precision TopoExport 3D Buildings + Roofs
+      DXF.buildings.forEach((b) => {
+        const cx = b.centroid[0];
+        const cz = b.centroid[1];
+        const baseY = this.getTerrainY(cx, cz) - 0.5;
+
+        const wallGeo = new THREE.BufferGeometry();
+        wallGeo.setAttribute("position", new THREE.Float32BufferAttribute(b.wall.v, 3));
+        wallGeo.setIndex(b.wall.i);
+        wallGeo.computeVertexNormals();
+
+        // Box-projected planar UVs for architectural window facade
+        const wPos = wallGeo.attributes.position;
+        const wUv = new Float32Array(wPos.count * 2);
+        for (let i = 0; i < wPos.count; i++) {
+          const x = wPos.getX(i);
+          const y = wPos.getY(i);
+          const z = wPos.getZ(i);
+          wUv[i * 2] = (x + z) * 0.04;
+          wUv[i * 2 + 1] = y * 0.06;
+        }
+        wallGeo.setAttribute("uv", new THREE.BufferAttribute(wUv, 2));
+
+        const baseHex = b.is_campus ? "#dce4ee" : "#cbd5e1";
+        const wallTexDay = this.createWindowTexture(baseHex, false);
+        const wallTexNight = this.createWindowTexture(baseHex, true);
+        const wallMat = new THREE.MeshStandardMaterial({
+          map: wallTexDay,
+          roughness: 0.62,
+          metalness: 0.08,
+          side: THREE.DoubleSide,
+        });
+        wallMat.userData = { dayTex: wallTexDay, nightTex: wallTexNight };
+        this.windowMaterials.push(wallMat);
+
+        const bGroup = new THREE.Group();
+        bGroup.position.y = baseY;
+
+        const wallMesh = new THREE.Mesh(wallGeo, wallMat);
+        wallMesh.castShadow = true;
+        wallMesh.receiveShadow = true;
+        wallMesh.userData = { kind: "building", data: b };
+        bGroup.add(wallMesh);
+        this.clickableMeshes.push(wallMesh);
+
+        // Subtle CAD architectural wireframe edges (visible in CAD vector mode)
+        const edgeGeo = new THREE.EdgesGeometry(wallGeo, 28);
+        const edgeLines = new THREE.LineSegments(
+          edgeGeo,
+          new THREE.LineBasicMaterial({ color: 0x334155, transparent: true, opacity: 0.55 })
+        );
+        edgeLines.visible = this.cadVectorMode;
+        bGroup.add(edgeLines);
+
+        let roofMesh = null;
+        const colorRoofMat = new THREE.MeshStandardMaterial({
+          color: b.is_campus ? "#64748b" : "#475569",
+          roughness: 0.78,
+          side: THREE.DoubleSide,
+        });
+
+        if (b.roof && b.roof.v && b.roof.v.length >= 9 && b.roof.i && b.roof.i.length >= 3) {
+          const roofGeo = new THREE.BufferGeometry();
+          roofGeo.setAttribute("position", new THREE.Float32BufferAttribute(b.roof.v, 3));
+          roofGeo.setIndex(b.roof.i);
+          roofGeo.computeVertexNormals();
+
+          // Exact world-space Google Satellite UV projection onto DXF roof mesh
+          const rPos = roofGeo.attributes.position;
+          const rUv = new Float32Array(rPos.count * 2);
+          for (let i = 0; i < rPos.count; i++) {
+            rUv[i * 2] = (rPos.getX(i) - MIN_X) / TERRAIN_W;
+            rUv[i * 2 + 1] = 1.0 - (rPos.getZ(i) - MIN_Z) / TERRAIN_D;
+          }
+          roofGeo.setAttribute("uv", new THREE.BufferAttribute(rUv, 2));
+
+          roofMesh = new THREE.Mesh(roofGeo, this.buildingSatEnabled ? this.satRoofMat : colorRoofMat);
+          roofMesh.position.y = 0.08;
+          roofMesh.castShadow = true;
+          roofMesh.receiveShadow = true;
+          roofMesh.userData = { kind: "building", data: b };
+          bGroup.add(roofMesh);
+          this.clickableMeshes.push(roofMesh);
+        }
+
+        this.groups.dxfBuildings.add(bGroup);
+        this.demAnchoredObjects.push({ obj: bGroup, x: cx, z: cz, yOffset: -0.5 });
+        this.dxfBuildingEntries.push({
+          group: bGroup,
+          wallMesh,
+          roofMesh,
+          edgeLines,
+          wallMat,
+          colorRoofMat,
+          data: b,
+        });
+      });
+
+      // 2. 1,487 Real-World Individual Trees (InstancedMesh — 2 draw calls!)
+      if (DXF.trees && DXF.trees.length >= 3) {
+        const count = Math.floor(DXF.trees.length / 3);
+        const trunkGeo = new THREE.CylinderGeometry(0.32, 0.5, 3.0, 5);
+        trunkGeo.translate(0, 1.5, 0);
+        const crownGeo = new THREE.DodecahedronGeometry(2.5, 0);
+        crownGeo.translate(0, 4.4, 0);
+
+        const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.92 });
+        const crownMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.86, metalness: 0.02 });
+
+        const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, count);
+        const crownInst = new THREE.InstancedMesh(crownGeo, crownMat, count);
+        trunkInst.castShadow = false;
+        crownInst.castShadow = true;
+        crownInst.receiveShadow = true;
+
+        const palette = [0x2e7d32, 0x388e3c, 0x43a047, 0x2d6a4f, 0x40916c];
+        const tmpColor = new THREE.Color();
+        const dummy = new THREE.Object3D();
+
+        for (let i = 0; i < count; i++) {
+          const tx = DXF.trees[i * 3];
+          const tz = DXF.trees[i * 3 + 1];
+          const sc = DXF.trees[i * 3 + 2] * (0.85 + ((i * 37) % 30) * 0.01);
+          const ty = this.getTerrainY(tx, tz);
+          dummy.position.set(tx, ty, tz);
+          dummy.rotation.set(0, ((i * 73) % 360) * (Math.PI / 180), 0);
+          dummy.scale.set(sc, sc * (0.9 + ((i * 19) % 25) * 0.01), sc);
+          dummy.updateMatrix();
+          trunkInst.setMatrixAt(i, dummy.matrix);
+          crownInst.setMatrixAt(i, dummy.matrix);
+          tmpColor.setHex(palette[i % palette.length]);
+          crownInst.setColorAt(i, tmpColor);
+        }
+        trunkInst.instanceMatrix.needsUpdate = true;
+        crownInst.instanceMatrix.needsUpdate = true;
+        if (crownInst.instanceColor) crownInst.instanceColor.needsUpdate = true;
+
+        this.groups.dxfTrees.add(trunkInst, crownInst);
+        this.dxfTreeInstances = { trunkInst, crownInst, count };
+      }
+
+      // 3. Draped 3D Roads, Green Spaces & Waterways
+      const buildDrapedLayer = (meshData, mat, targetGroup, yLift) => {
+        if (!meshData || !meshData.v || !meshData.i || meshData.i.length < 3) return;
+        const geo = new THREE.BufferGeometry();
+        const verts = new Float32Array(meshData.v.length);
+        for (let i = 0; i < meshData.v.length; i += 3) {
+          const x = meshData.v[i];
+          const z = meshData.v[i + 2];
+          verts[i] = x;
+          verts[i + 1] = this.getTerrainY(x, z) + yLift;
+          verts[i + 2] = z;
+        }
+        geo.setAttribute("position", new THREE.BufferAttribute(verts, 3));
+        geo.setIndex(meshData.i);
+        geo.computeVertexNormals();
+        const m = new THREE.Mesh(geo, mat);
+        m.receiveShadow = true;
+        targetGroup.add(m);
+        this.dxfDrapedMeshes.push({ mesh: m, yLift });
+      };
+
+      buildDrapedLayer(
+        DXF.roads_mesh,
+        new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.9, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1 }),
+        this.groups.dxfRoads,
+        0.35
+      );
+      buildDrapedLayer(
+        DXF.greens_mesh,
+        new THREE.MeshStandardMaterial({ color: 0x4ade80, roughness: 0.92, transparent: true, opacity: 0.58, side: THREE.DoubleSide }),
+        this.groups.dxfGreens,
+        0.22
+      );
+      buildDrapedLayer(
+        DXF.waters_mesh,
+        new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.18, metalness: 0.25, transparent: true, opacity: 0.78, side: THREE.DoubleSide }),
+        this.groups.dxfWaters,
+        0.42
+      );
+
+      // 2D CAD Road Axes Polylines
+      if (DXF.road_axes && DXF.road_axes.length) {
+        const axisMat = new THREE.LineBasicMaterial({ color: 0xf8fafc, transparent: true, opacity: 0.7 });
+        DXF.road_axes.forEach((flat) => {
+          const pts = [];
+          for (let i = 0; i < flat.length; i += 2) {
+            const x = flat[i];
+            const z = flat[i + 1];
+            pts.push(new THREE.Vector3(x, this.getTerrainY(x, z) + 0.55, z));
+          }
+          if (pts.length >= 2) {
+            const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), axisMat);
+            this.groups.dxfRoads.add(line);
+            this.dxfContourLines.push({ line, yLift: 0.55 });
+          }
+        });
+      }
+
+      // 4. 5m Terrain Elevation Contour Lines
+      if (DXF.contours && DXF.contours.length) {
+        const contourMat = new THREE.LineBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.85 });
+        DXF.contours.forEach((flat) => {
+          const pts = [];
+          for (let i = 0; i < flat.length; i += 2) {
+            const x = flat[i];
+            const z = flat[i + 1];
+            pts.push(new THREE.Vector3(x, this.getTerrainY(x, z) + 0.65, z));
+          }
+          if (pts.length >= 2) {
+            const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), contourMat);
+            this.groups.dxfContours.add(line);
+            this.dxfContourLines.push({ line, yLift: 0.65 });
+          }
+        });
+      }
+
+      // Default visibility: DXF Buildings, 1,487 Trees & Waterways ON; Roads/Greens/Contours toggleable (or ON in CAD mode)
+      this.groups.dxfBuildings.visible = true;
+      this.groups.dxfTrees.visible = true;
+      this.groups.dxfWaters.visible = true;
+      this.groups.dxfRoads.visible = false;
+      this.groups.dxfGreens.visible = false;
+      this.groups.dxfContours.visible = false;
+    }
+
+    updateDxfDemClamping() {
+      if (!DXF) return;
+      if (this.dxfTreeInstances) {
+        const { trunkInst, crownInst, count } = this.dxfTreeInstances;
+        const dummy = new THREE.Object3D();
+        for (let i = 0; i < count; i++) {
+          const tx = DXF.trees[i * 3];
+          const tz = DXF.trees[i * 3 + 1];
+          const sc = DXF.trees[i * 3 + 2] * (0.85 + ((i * 37) % 30) * 0.01);
+          dummy.position.set(tx, this.getTerrainY(tx, tz), tz);
+          dummy.rotation.set(0, ((i * 73) % 360) * (Math.PI / 180), 0);
+          dummy.scale.set(sc, sc * (0.9 + ((i * 19) % 25) * 0.01), sc);
+          dummy.updateMatrix();
+          trunkInst.setMatrixAt(i, dummy.matrix);
+          crownInst.setMatrixAt(i, dummy.matrix);
+        }
+        trunkInst.instanceMatrix.needsUpdate = true;
+        crownInst.instanceMatrix.needsUpdate = true;
+      }
+      this.dxfDrapedMeshes.forEach(({ mesh, yLift }) => {
+        const pos = mesh.geometry.attributes.position;
+        for (let i = 0; i < pos.count; i++) {
+          pos.setY(i, this.getTerrainY(pos.getX(i), pos.getZ(i)) + yLift);
+        }
+        pos.needsUpdate = true;
+      });
+      this.dxfContourLines.forEach(({ line, yLift }) => {
+        const pos = line.geometry.attributes.position;
+        for (let i = 0; i < pos.count; i++) {
+          pos.setY(i, this.getTerrainY(pos.getX(i), pos.getZ(i)) + yLift);
+        }
+        pos.needsUpdate = true;
+      });
+    }
+
+    setDxfBuildingsVisible(enabled) {
+      this.dxfBuildingsEnabled = enabled;
+      this.groups.dxfBuildings.visible = enabled;
+      this.replacedOsmMeshes.forEach((m) => {
+        m.visible = !enabled;
+      });
+    }
+
+    setCadVectorMode(enabled) {
+      this.cadVectorMode = enabled;
+      if (this.terrainMesh) {
+        if (enabled) {
+          this.terrainMesh.material = this.terrainMatCad;
+        } else {
+          this.terrainMesh.material = this.satelliteEnabled ? this.terrainMatSat : this.terrainMatGreen;
+        }
+        this.terrainMesh.material.needsUpdate = true;
+      }
+      this.dxfBuildingEntries.forEach((entry) => {
+        entry.edgeLines.visible = enabled;
+        entry.wallMesh.material = enabled ? this.cadWallMat : entry.wallMat;
+        if (entry.roofMesh) {
+          entry.roofMesh.material = enabled
+            ? this.cadRoofMat
+            : (this.buildingSatEnabled ? this.satRoofMat : entry.colorRoofMat);
+        }
+      });
+      this.buildingMeshEntries.forEach((entry) => {
+        if (enabled) {
+          entry.mesh.material = [this.cadRoofMat, this.cadWallMat];
+        } else {
+          entry.mesh.material = [this.buildingSatEnabled ? this.satRoofMat : entry.colorRoofMat, entry.wallMat];
+        }
+      });
+      this.groups.dxfRoads.visible = enabled;
+      this.groups.dxfGreens.visible = enabled;
+      this.groups.dxfContours.visible = enabled;
     }
 
     buildLandmarksAndArt() {

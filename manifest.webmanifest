@@ -1,0 +1,32 @@
+{
+  "name": "國立高雄大學（NUK）三維校園導覽系統",
+  "short_name": "高大 3D 導覽",
+  "description": "結合 Google 衛星正射影像、TopoExport 2D/3D DXF 實測模型、OSM 建築與 DEM 高程的國立高雄大學 3D GIS 校園導覽系統。",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#0b1120",
+  "background_color": "#0b1120",
+  "lang": "zh-Hant",
+  "icons": [
+    {
+      "src": "assets/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

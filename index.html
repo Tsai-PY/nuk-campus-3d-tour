@@ -2,15 +2,22 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="高大 3D 導覽" />
+  <meta name="theme-color" content="#0b1120" />
   <title>國立高雄大學（NUK）三維校園導覽系統</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/icons/icon-180.png" />
   <link rel="stylesheet" href="css/style.css" />
 </head>
 <body>
   <div id="loading-screen">
     <div class="spinner"></div>
-    <h2 style="font-size:18px;font-weight:700;">正在載入國立高雄大學 3D GIS 校園場景…</h2>
-    <p style="font-size:12.5px;color:#94a3b8;">Google 衛星正射影像・OpenStreetMap 實測建築・Copernicus/SRTM DEM 地形</p>
+    <h2 style="font-size:18px;font-weight:700;">正在載入國立高雄大學 3D GIS / CAD 校園場景…</h2>
+    <p style="font-size:12.5px;color:#94a3b8;">Google 衛星正射影像・TopoExport 2D/3D DXF 實測模型・1,487 棵校園林木・DEM 地形</p>
   </div>
 
   <div id="canvas-container"></div>
@@ -24,7 +31,7 @@
       </div>
       <div class="gis-badges">
         <span class="badge">Google Satellite</span>
-        <span class="badge teal">OSM 實測建物</span>
+        <span class="badge teal">DXF 2D/3D CAD</span>
         <span class="badge amber">DEM 0–21m</span>
       </div>
     </div>
@@ -91,7 +98,15 @@
           <input type="range" id="dem-scale-slider" min="0" max="3" step="0.2" value="1" />
         </div>
 
-        <div class="zone-heading">🗂️ GIS 圖層切換</div>
+        <div class="zone-heading">📐 TopoExport 2D/3D DXF 實測圖層</div>
+        <label class="layer-row"><span>🏛️ DXF 精細 3D 建物與屋頂 (36 棟)</span><input type="checkbox" id="lyr-dxf-buildings" checked /></label>
+        <label class="layer-row"><span>🌳 DXF 實測校園林木 (1,487 棵)</span><input type="checkbox" id="lyr-dxf-trees" checked /></label>
+        <label class="layer-row"><span>🌊 DXF 3D 水系與湖泊網格</span><input type="checkbox" id="lyr-dxf-waters" checked /></label>
+        <label class="layer-row"><span>🛣️ DXF 3D 向量道路與軸線</span><input type="checkbox" id="lyr-dxf-roads" /></label>
+        <label class="layer-row"><span>🌿 DXF 3D 綠地與草坪範圍</span><input type="checkbox" id="lyr-dxf-greens" /></label>
+        <label class="layer-row"><span>📏 DXF 5m 地形等高線 (20 條)</span><input type="checkbox" id="lyr-dxf-contours" /></label>
+
+        <div class="zone-heading">🗂️ GIS 底圖與校園設施圖層</div>
         <label class="layer-row"><span>🛰️ Google 衛星正射影像底圖</span><input type="checkbox" id="lyr-satellite" checked /></label>
         <label class="layer-row"><span>🏗️ 3D 建築貼合衛星影像（屋頂＋立面）</span><input type="checkbox" id="lyr-bld-sat" checked /></label>
         <label class="layer-row"><span>🏢 校內建築 (OSM 實測輪廓)</span><input type="checkbox" id="lyr-campus" checked /></label>
@@ -143,6 +158,7 @@
     <button class="mode-btn" data-mode="walk">🚶 第一人稱漫步</button>
     <button class="mode-btn" data-mode="bike">🚲 校園單車</button>
     <button class="mode-btn" id="btn-auto-tour">🐾 自動導覽</button>
+    <button class="mode-btn" id="btn-cad-mode" title="切換 TopoExport CAD 向量白模檢視">📐 CAD 白模</button>
     <div class="bar-divider"></div>
     <button class="mode-btn" data-view="overview">🗺️ 全校總覽</button>
     <button class="mode-btn" data-view="central">🏛️ 行政與圖資</button>
@@ -168,7 +184,15 @@
   <script src="libs/OrbitControls.js"></script>
   <script src="libs/tween.umd.js"></script>
   <script src="data/nuk_campus_bundle.js"></script>
+  <script src="data/nuk_dxf_layers.js"></script>
   <script src="js/scene_builder.js"></script>
   <script src="js/app.js"></script>
+  <script>
+    if ("serviceWorker" in navigator && (location.protocol === "https:" || location.protocol === "http:")) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("./sw.js").catch(() => {});
+      });
+    }
+  </script>
 </body>
 </html>

@@ -232,12 +232,14 @@
     const geo = builder.localToLatLon(x, z);
     const elev = builder.getRawElevation(x, z).toFixed(1);
 
-    document.getElementById("info-title").textContent = kind === "building" ? `${item.code} ${item.name}` : item.name;
+    document.getElementById("info-title").textContent = kind === "building" ? (item.code ? `${item.code} ${item.name}` : item.name) : item.name;
     document.getElementById("info-subtitle").textContent = item.en || "";
     document.getElementById("info-desc").textContent = item.desc;
+    const areaHtml = item.area_label ? `<div class="spec-box"><span class="k">DXF 基地面積</span><span class="v">${item.area_label}</span></div>` : "";
     document.getElementById("info-specs").innerHTML = `
-      <div class="spec-box"><span class="k">所屬分區</span><span class="v">${item.zone_label || item.zone}</span></div>
+      <div class="spec-box"><span class="k">所屬分區</span><span class="v">${item.zone_label || item.zone || "DXF 實測"}</span></div>
       <div class="spec-box"><span class="k">高程 / 高度</span><span class="v">${elev} m${item.height ? ` / ${item.height}m` : ""}</span></div>
+      ${areaHtml}
       <div class="spec-box"><span class="k">WGS84 緯度</span><span class="v">${geo.lat.toFixed(5)}°N</span></div>
       <div class="spec-box"><span class="k">WGS84 經度</span><span class="v">${geo.lon.toFixed(5)}°E</span></div>
     `;
@@ -437,10 +439,46 @@
     builder.updateDemScale(v);
   });
 
-  const layerMap = { "lyr-campus": "campus", "lyr-context": "context", "lyr-labels": "labels", "lyr-art": "art", "lyr-aed": "aed", "lyr-poi": "poi" };
+  const layerMap = {
+    "lyr-campus": "campus",
+    "lyr-context": "context",
+    "lyr-labels": "labels",
+    "lyr-art": "art",
+    "lyr-aed": "aed",
+    "lyr-poi": "poi",
+    "lyr-dxf-trees": "dxfTrees",
+    "lyr-dxf-roads": "dxfRoads",
+    "lyr-dxf-greens": "dxfGreens",
+    "lyr-dxf-waters": "dxfWaters",
+    "lyr-dxf-contours": "dxfContours",
+  };
   Object.entries(layerMap).forEach(([id, key]) => {
-    document.getElementById(id).addEventListener("change", (e) => { builder.groups[key].visible = e.target.checked; });
+    const el = document.getElementById(id);
+    if (el && builder.groups[key]) {
+      el.addEventListener("change", (e) => { builder.groups[key].visible = e.target.checked; });
+    }
   });
+
+  const dxfBldToggle = document.getElementById("lyr-dxf-buildings");
+  if (dxfBldToggle) {
+    dxfBldToggle.addEventListener("change", (e) => builder.setDxfBuildingsVisible(e.target.checked));
+  }
+
+  const cadModeBtn = document.getElementById("btn-cad-mode");
+  const syncCadCheckboxes = (on) => {
+    ["lyr-dxf-roads", "lyr-dxf-greens", "lyr-dxf-contours"].forEach((id) => {
+      const cb = document.getElementById(id);
+      if (cb) cb.checked = on;
+    });
+  };
+  if (cadModeBtn) {
+    cadModeBtn.addEventListener("click", () => {
+      const next = !builder.cadVectorMode;
+      builder.setCadVectorMode(next);
+      cadModeBtn.classList.toggle("active", next);
+      syncCadCheckboxes(next);
+    });
+  }
 
   window.addEventListener("keydown", (e) => (fpState.keys[e.code] = true));
   window.addEventListener("keyup", (e) => (fpState.keys[e.code] = false));
